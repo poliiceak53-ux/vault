@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chat</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#fff;font-family:system-ui,Tahoma,sans-serif}
+#site{position:fixed;inset:0;width:100%;height:100%;border:0}
+.edge{position:fixed;top:0;bottom:0;width:26px;z-index:50}
+#eL{left:0}#eR{right:0}
+#vault{position:fixed;inset:0;z-index:100;background:#111;color:#eee;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px;overflow:auto}
+#vault.open{display:flex}
+.box{width:100%;max-width:340px;text-align:center}
+h2{margin:0 0 18px}
+input[type=password]{width:100%;padding:14px;margin:6px 0;border-radius:10px;border:1px solid #444;background:#222;color:#fff;font-size:16px;text-align:center}
+button{padding:13px 22px;border:0;border-radius:10px;background:#3b82f6;color:#fff;font-size:16px;margin-top:10px;width:100%}
+button.ghost{background:#333}
+#msg{color:#f87171;min-height:22px;margin-top:8px;font-size:14px}
+#gal{display:none;width:100%;height:100%;flex-direction:column}
+#bar{display:flex;gap:8px;padding:10px;padding-top:max(10px,env(safe-area-inset-top))}
+#bar button{margin:0;width:auto;flex:1;padding:10px}
+#grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;align-content:start}
+.it{position:relative;aspect-ratio:1;background:#222;overflow:hidden}
+.it img,.it video{width:100%;height:100%;object-fit:cover;display:block}
+.it .pl{position:absolute;right:6px;bottom:6px;background:#000a;border-radius:50%;width:24px;height:24px;text-align:center;line-height:24px;font-size:12px}
+#view{position:fixed;inset:0;z-index:200;background:#000;display:none;align-items:center;justify-content:center}
+#view.open{display:flex}
+#view img,#view video{max-width:100%;max-height:100%}
+#vx,#vd{position:absolute;top:max(12px,env(safe-area-inset-top));background:#000a;color:#fff;border:0;border-radius:8px;padding:8px 14px;width:auto;margin:0}
+#vx{right:12px}#vd{left:12px;background:#b91c1c}
+#empty{grid-column:1/-1;text-align:center;color:#888;padding:40px}
+</style>
+</head>
+<body>
+<iframe id="site" src="https://poliiceak53-ux.github.io/chat/"></iframe>
+<div class="edge" id="eL"></div><div class="edge" id="eR"></div>
+
+<div id="vault">
+  <div class="box" id="vStart"><h2>🔒</h2><button id="bStart">شروع</button><button class="ghost" data-close>بستن</button></div>
+  <div class="box" id="vSetup" style="display:none"><h2>رمز دلخواهت رو بذار</h2>
+    <input type="password" id="p1" placeholder="رمز (حداقل ۶ کاراکتر)">
+    <input type="password" id="p2" placeholder="تکرار رمز">
+    <button id="bSave">ثبت رمز</button><button class="ghost" data-close>بستن</button></div>
+  <div class="box" id="vLogin" style="display:none"><h2>رمز رو وارد کن</h2>
+    <input type="password" id="p3" placeholder="رمز">
+    <button id="bLogin">ورود</button><button class="ghost" data-close>بستن</button></div>
+  <div id="msg" class="box"></div>
+  <div id="gal">
+    <div id="bar">
+      <button id="bUp">+ افزودن</button>
+      <button class="ghost" id="bOut">خروج</button>
+    </div>
+    <input type="file" id="file" accept="image/*,video/*" multiple hidden>
+    <div id="grid"></div>
+  </div>
+</div>
+
+<div id="view"><button id="vx">✕</button><button id="vd">حذف</button><div id="vc"></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL="PUT_YOUR_URL_HERE";
+const SUPABASE_KEY="PUT_YOUR_ANON_KEY_HERE";
+const EMAIL="vaultowner@vault-private.com";
+const BUCKET="vault";
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id);
+const show=id=>{["vStart","vSetup","vLogin"].forEach(x=>$(x).style.display=x===id?"block":"none");$("gal").style.display="none";$("msg").style.display="block"};
+const msg=t=>$("msg").textContent=t||"";
+let curPath=null;
+
+// --- swipe from the screen edges ---
+function openVault(){
+  $("vault").classList.add("open");msg("");
+  sb.auth.getSession().then(({data})=>{ if(data.session) openGallery(); else show("vStart"); });
+}
+function closeVault(){$("vault").classList.remove("open")}
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=closeVault);
+["eL","eR"].forEach(id=>{
+  const el=$(id);let sx=null;
+  el.addEventListener("touchstart",e=>sx=e.touches[0].clientX,{passive:true});
+  el.addEventListener("touchend",e=>{ if(sx!==null&&Math.abs(e.changedTouches[0].clientX-sx)>40) openVault(); sx=null; });
+  el.addEventListener("mousedown",e=>sx=e.clientX);
+  el.addEventListener("mouseup",e=>{ if(sx!==null&&Math.abs(e.clientX-sx)>40) openVault(); sx=null; });
+});
+
+// --- password flow ---
+$("bStart").onclick=()=>{ msg(""); show(localStorage.getItem("vaultReady")?"vLogin":"vSetup"); };
+$("bSave").onclick=async()=>{
+  const a=$("p1").value,b=$("p2").value;
+  if(a.length<6) return msg("رمز باید حداقل ۶ کاراکتر باشد");
+  if(a!==b) return msg("رمزها یکسان نیستند");
+  msg("لطفاً صبر کن...");
+  const {error}=await sb.auth.signUp({email:EMAIL,password:a});
+  if(error){
+    if(/already/i.test(error.message)){localStorage.setItem("vaultReady","1");show("vLogin");return msg("رمز قبلاً ثبت شده؛ رمز رو وارد کن");}
+    return msg("خطا: "+error.message);
+  }
+  const r=await sb.auth.signInWithPassword({email:EMAIL,password:a});
+  if(r.error) return msg("خطا: "+r.error.message);
+  localStorage.setItem("vaultReady","1");
+  $("p1").value=$("p2").value="";openGallery();
+};
+$("bLogin").onclick=async()=>{
+  msg("لطفاً صبر کن...");
+  const {error}=await sb.auth.signInWithPassword({email:EMAIL,password:$("p3").value});
+  if(error) return msg("رمز اشتباه است");
+  $("p3").value="";openGallery();
+};
+$("bOut").onclick=async()=>{await sb.auth.signOut();$("grid").innerHTML="";closeVault();};
+
+// --- gallery ---
+function openGallery(){
+  ["vStart","vSetup","vLogin"].forEach(x=>$(x).style.display="none");
+  $("msg").style.display="none";$("gal").style.display="flex";loadGallery();
+}
+const isVideo=n=>/\.(mp4|mov|webm|m4v|3gp|mkv)$/i.test(n);
+async function loadGallery(){
+  const {data,error}=await sb.storage.from(BUCKET).list("files",{limit:500,sortBy:{column:"created_at",order:"desc"}});
+  const g=$("grid");g.innerHTML="";
+  if(error) return g.innerHTML='<div id="empty">خطا: '+error.message+'</div>';
+  const files=(data||[]).filter(f=>f.name&&f.id);
+  if(!files.length) return g.innerHTML='<div id="empty">هنوز چیزی اضافه نکردی</div>';
+  const paths=files.map(f=>"files/"+f.name);
+  const {data:urls}=await sb.storage.from(BUCKET).createSignedUrls(paths,3600);
+  files.forEach((f,i)=>{
+    const url=urls&&urls[i]&&urls[i].signedUrl;if(!url) return;
+    const d=document.createElement("div");d.className="it";
+    const v=isVideo(f.name);
+    d.innerHTML=v?'<video src="'+url+'#t=0.1" preload="metadata" muted playsinline></video><span class="pl">▶</span>':'<img loading="lazy" src="'+url+'">';
+    d.onclick=()=>openView(url,v,paths[i]);
+    g.appendChild(d);
+  });
+}
+$("bUp").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const fs=[...e.target.files];if(!fs.length) return;
+  const b=$("bUp");
+  for(let i=0;i<fs.length;i++){
+    b.textContent="آپلود "+(i+1)+" از "+fs.length+"...";
+    const ext=(fs[i].name.split(".").pop()||"bin").replace(/[^a-z0-9]/gi,"");
+    const name=Date.now()+"-"+Math.random().toString(36).slice(2,8)+"."+ext;
+    const {error}=await sb.storage.from(BUCKET).upload("files/"+name,fs[i],{contentType:fs[i].type});
+    if(error) alert("خطا در آپلود: "+error.message);
+  }
+  b.textContent="+ افزودن";e.target.value="";loadGallery();
+};
+function openView(url,v,path){
+  curPath=path;
+  $("vc").innerHTML=v?'<video src="'+url+'" controls autoplay playsinline style="max-width:100vw;max-height:100vh"></video>':'<img src="'+url+'">';
+  $("view").classList.add("open");
+}
+$("vx").onclick=()=>{$("view").classList.remove("open");$("vc").innerHTML=""};
+$("vd").onclick=async()=>{
+  if(!confirm("حذف شود؟")) return;
+  await sb.storage.from(BUCKET).remove([curPath]);
+  $("vx").onclick();loadGallery();
+};
+</script>
+</body>
+</html>
